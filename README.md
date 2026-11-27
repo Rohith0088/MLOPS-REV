@@ -1,5 +1,104 @@
 # Fraud Sentinel
 
+## Vercel deployment
+
+Import `Rohith0088/MLOPS-REV`, branch `main`, into Vercel. Use the repository
+root (the directory containing `vercel.json`), not `client/`. The checked-in
+configuration builds Vite to `dist/public`, bundles Express/tRPC as
+`api/index.ts`, and serves the existing FastAPI application through
+`api/fastapi.py`. Node 22 and Python 3.12 are selected in source configuration.
+The local `pnpm dev` and `pnpm build && pnpm start` workflows remain available.
+
+Configure these values in **Vercel → Project → Settings → Environment Variables**
+for each deployment environment, then redeploy:
+
+- `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`: public Supabase client settings
+  compiled into the frontend. Never use a service-role key in a `VITE_` variable.
+- `DATABASE_URL`: the exact Supabase-generated pooler URI, with the actual
+  database password. Placeholder values cannot authenticate users or save scans.
+- Leave `VITE_API_BASE_URL` and `CLIENT_ORIGIN` unset for this same-origin deployment.
+  Set the exact frontend origin in `CLIENT_ORIGIN` only for a separate frontend.
+- Keep `DEMO_AUTH_ENABLED=false`. Configure the legacy OAuth variables and a
+  strong `JWT_SECRET` only if using that authentication provider.
+
+`.env` is ignored by Git and by Vercel CLI uploads. Do not commit credentials or
+paste them into build commands. Supabase Auth is not required for the current anonymous deployment.
+
+Verify these paths on the actual deployment:
+
+- `/`: frontend, including direct navigation and reload.
+- `/api/trpc/health`: JSON health response; check `database` rather than assuming
+  a successful HTTP response means PostgreSQL is connected.
+- `/api/trpc/linkDetection.history`: an anonymous request returns recent scan history.
+- `/fastapi/docs`: Swagger UI, loading `/fastapi/openapi.json` successfully.
+- `/fastapi/health`: reports the actual Python model status.
+
+The Python serverless deployment intentionally installs the lightweight web
+dependencies from `pyproject.toml`. The existing `requirements.txt` remains the
+full local training/inference environment. No Python trained artifact is
+committed; `/fastapi/predict` returns HTTP 503 until a trusted model artifact and
+its compatible ML dependencies are deployed. Do not present Swagger availability
+as proof of a working Python prediction model.
+
+The Node function explicitly bundles the synthetic dataset workbooks and local
+reputation directory used at startup. Existing transaction/pipeline/MLOps state
+is process-local and may reset or differ across Vercel instances. Continuous
+Kafka consumers, mailbox watches, durable jobs, and production model deployment
+require separately configured services; this hosting change does not implement
+them. Existing public simulator endpoints are not a production multi-tenant API.
+
+Deployment regression checks:
+
+```bash
+pnpm check
+pnpm test --maxWorkers=1 --minWorkers=1
+pnpm build
+python -m pytest tests/test_serverless.py -q
+```
+
+See [Vercel function configuration](https://vercel.com/docs/project-configuration/vercel-json)
+and [Python runtime dependency configuration](https://vercel.com/docs/functions/runtimes/python).
+
+## Free split deployment
+
+For a no-billing deployment, use Vercel for the backend/API and Render for the
+static frontend. The Render Blueprint contains only the free static site;
+Render web services are not used.
+
+1. Deploy the repository to Vercel and copy its production URL.
+2. In Vercel, set `DATABASE_URL` to the Supabase pooled connection string,
+   `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `JWT_SECRET`, and
+   `CLIENT_ORIGIN` to the Render static-site URL.
+3. In Render, deploy the Blueprint from `render.yaml` and set
+   `VITE_API_BASE_URL` to the Vercel production URL plus no trailing slash.
+   Set the two `VITE_SUPABASE_*` values there as well because they are compiled
+   into the frontend.
+
+Never commit `.env` files or paste service-role keys into `VITE_` variables.
+
+### Detector connection troubleshooting
+
+Link and email scans use the same shared tRPC client. When `VITE_API_BASE_URL`
+is unset or blank, it calls `/api/trpc` on the frontend's own origin. This is
+the intended configuration for local Express/Vite and the combined Vercel site.
+For a separate static frontend, set `VITE_API_BASE_URL` to the actual Node
+backend URL and rebuild the frontend. An origin, `/api` suffix, or full
+`/api/trpc` endpoint is accepted. Do not point it at the Python FastAPI service.
+
+Set `CLIENT_ORIGIN` on the Node backend to the exact static frontend origin
+(multiple origins may be comma-separated), then redeploy that backend. CORS
+remains restricted to this list; do not use a wildcard with session credentials.
+The checked-in Render URL is only valid if that service exists in your account.
+
+Check `/api/health` first. A platform `500 FUNCTION_INVOCATION_FAILED` means the
+Node function crashed before Express could respond; a client URL change cannot
+repair that deployment. Inspect Vercel runtime logs and the deployment commit.
+If GitHub reports `build-rate-limit`, the newest source has not deployed: wait
+for the quota to reset, then deploy that commit. Do not assume a successful local
+build changed the live service. Scan failures are displayed on both detector
+pages, including network/CORS failures and non-JSON hosting errors; failed scan
+mutations are not automatically replayed against another backend.
+
 Fraud Sentinel is an operational dashboard for real-time payment fraud detection and MLOps observability. It presents a seeded 2,000-record synthetic transaction stream, model risk decisions, pipeline health, drift signals, model registry metadata, alert management, and audit events through a single full-stack WebDev project.
 
 > The transaction dataset is synthetic. It is designed to exercise the product workflow and must not be presented as real banking data.
@@ -18,7 +117,7 @@ The project uses the supported Manus WebDev full-stack template:
 
 - React 19, TypeScript, Vite, Tailwind CSS 4, Wouter, and Recharts for the client.
 - Express and tRPC 11 for typed server procedures.
-- Drizzle/MySQL support supplied by the scaffold for future durable persistence and authenticated user records.
+- Drizzle/PostgreSQL support for future durable persistence and authenticated user records. Supabase pooled PostgreSQL connections are supported through `DATABASE_URL`.
 - A deterministic TypeScript data layer in `server/fraud-data.ts` for the initial synthetic dataset and operational state. This keeps the preview self-contained and responsive while preserving clear seams for database-backed queries.
 
 The original brief requested FastAPI and PostgreSQL. This implementation uses the platform-supported server and database runtime instead so it can run in the attached WebDev environment without a second process or external database service. The server procedures retain the same product boundaries: transactions, predictions, pipeline control, monitoring, models, alerts, experiments, audit, settings, and health.
@@ -81,22 +180,14 @@ empty for the default same-origin setup. See [.env.example](./.env.example).
 
 ### Authentication
 
-The application uses the existing OAuth provider rather than collecting passwords
-in the frontend. The callback validates a one-time state nonce, exchanges the
-authorization code server-side, synchronizes the user record, and issues an
-HTTP-only signed session cookie. Dashboard routes are protected in the frontend
-for user experience, while the backend session is the source of truth.
+The current deployment intentionally does not require login. The login screen is
+not part of the application route flow, and link/email analysis plus recent scan
+history are available anonymously. This is appropriate for a demonstration
+deployment only: do not use it for private or multi-tenant data.
 
-Copy `.env.example` to `.env` and configure `OAUTH_SERVER_URL`, `JWT_SECRET`,
-`VITE_OAUTH_PORTAL_URL`, and `VITE_APP_ID` to enable the sign-in and workspace
-access actions. Password recovery remains managed by the configured identity
-provider; the login screen does not claim to send a local reset email.
-
-For a local product demonstration before OAuth is configured, start the server
-with `DEMO_AUTH_ENABLED=true`. The preview login then exposes the clearly labeled
-demo account `demo@fraudsentinel.local` / `SentinelDemo123!`. Demo sessions are
-short-lived and use the same signed session validation path, but demo mode is
-not production authentication and must remain disabled in deployed environments.
+The OAuth and Supabase integration remains in the codebase for a future
+authenticated deployment. Re-enable the frontend route gate and protected scan
+procedures together before using this application with private data.
 
 ## Testing
 
@@ -104,7 +195,18 @@ The test suite covers the scaffold authentication contract plus synthetic data p
 
 ## Runtime limitations
 
-Operational state is currently process-local and resets when the server restarts. The scaffold includes Drizzle/MySQL support, but the feature tables and durable seeding workflow from the larger FastAPI/PostgreSQL brief are not wired into this preview build. The current separation in `server/fraud-data.ts` and `server/routers.ts` is intentional: it provides a compact replacement point for durable transaction, prediction, alert, metric, and audit repositories.
+Operational dashboard state is currently process-local and resets when the server restarts. URL and email detector results now have PostgreSQL persistence through the `url_scans` and `email_scans` tables, with the remaining job, security-event, model, feedback, and email-connection tables defined in the Drizzle migration. Apply the migration only after configuring a verified Supabase pooled `DATABASE_URL` with `pnpm db:push`.
+
+The health endpoint performs a real `SELECT 1` connectivity check and reports `unconfigured` or `unavailable` when it cannot verify the database; it never reports a static database success.
+
+The Link Detection and Email Detection pages use public tRPC procedures in the
+current anonymous deployment. Each completed analysis is stored in PostgreSQL
+without a user owner, and recent history is shared across anonymous visitors.
+The `scan_jobs`, `email_connections`, `security_events`, `model_predictions`,
+`model_versions`, and `user_feedback` tables are schema foundations for queued
+processing, provider integrations, auditability, model governance, and feedback
+workflows; they are not presented as active integrations until their
+corresponding services are implemented.
 
 The frontend uses polling through tRPC for live refreshes. The original WebSocket contract is represented by the pipeline procedures and can be upgraded to a server-sent or WebSocket transport without changing page contracts.
 
