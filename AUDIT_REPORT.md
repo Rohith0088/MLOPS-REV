@@ -2,6 +2,8 @@
 
 Date: 2026-10-29
 
+> Historical snapshot: Link Detection and Email Verification were removed from the dashboard and API after this audit. Their implementation details below describe the project at the time of the audit and are no longer current.
+
 ## Executive summary
 
 The repository contains a working React/Vite dashboard, an Express/tRPC application server, a separate Python/FastAPI/Kafka MLOps prototype, synthetic datasets, DVC metadata, and Docker Compose services. The currently launched dashboard uses the TypeScript server and process-local state. The Python services are not wired into the dashboard runtime.

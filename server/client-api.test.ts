@@ -3,7 +3,7 @@ import { fetchApi, resolveTrpcUrl } from "../client/src/lib/api";
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe("shared detector API transport", () => {
+describe("shared API transport", () => {
   it.each([undefined, "", "  ", "/"])("defaults %s to same origin", input => {
     expect(resolveTrpcUrl(input)).toBe("/api/trpc");
   });
@@ -21,13 +21,13 @@ describe("shared detector API transport", () => {
     const fetch = vi.fn().mockResolvedValue(response);
     vi.stubGlobal("fetch", fetch);
     const init: RequestInit = { method: "POST", credentials: "include", headers: { Authorization: "Bearer test-token" }, body: "synthetic test" };
-    expect(await fetchApi("/api/trpc/linkDetection.analyze", init)).toBe(response);
-    expect(fetch).toHaveBeenCalledWith("/api/trpc/linkDetection.analyze", init);
+    expect(await fetchApi("/api/trpc/transactions.predict", init)).toBe(response);
+    expect(fetch).toHaveBeenCalledWith("/api/trpc/transactions.predict", init);
   });
   it("explains a platform crash and does not retry a mutation", async () => {
     const fetch = vi.fn().mockResolvedValue(new Response("FUNCTION_INVOCATION_FAILED", { status: 500 }));
     vi.stubGlobal("fetch", fetch);
-    await expect(fetchApi("/api/trpc/emailDetection.analyze", { method: "POST" })).rejects.toThrow("HTTP 500");
+    await expect(fetchApi("/api/trpc/transactions.predict", { method: "POST" })).rejects.toThrow("HTTP 500");
     expect(fetch).toHaveBeenCalledTimes(1);
   });
   it("detects an SPA fallback instead of treating it as a result", async () => {

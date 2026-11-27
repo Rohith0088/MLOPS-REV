@@ -1,5 +1,7 @@
 # MLOps Pipeline for Real-Time Fraud Detection
 
+> **Status note (2026-11-27):** This guide contains earlier implementation claims that do not match the current source, including some XGBoost, Evidently, and deployment integration details. For the verified as-built architecture, Windows commands, HOD walkthrough, and known environment blockers, use [PROJECT_PRESENTATION_GUIDE.md](./PROJECT_PRESENTATION_GUIDE.md). Treat the sections below as historical context, not proof that those integrations currently run end to end.
+
 ## 1. Scope and architecture
 
 This repository implements the requested flow:

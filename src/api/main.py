@@ -1,12 +1,31 @@
 from datetime import datetime, timezone
 import time
+import os
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from prometheus_client import Counter, Histogram, make_asgi_app
 from src.common.config import settings
 from src.common.model import frame_from_transaction, load_model
 from src.common.schemas import Transaction, Prediction
 
 app = FastAPI(title="Real-Time Fraud Detection API", version="1.0.0")
+
+allowed_origins = [
+    origin.strip()
+    for origin in (
+        os.getenv("CORS_ALLOWED_ORIGINS")
+        or os.getenv("CLIENT_ORIGIN")
+        or "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5500,http://127.0.0.1:5500"
+    ).split(",")
+    if origin.strip()
+]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=allowed_origins,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["*"],
+)
 REQUESTS = Counter("fraud_prediction_requests_total", "Prediction requests")
 FRAUDS = Counter("fraud_predictions_total", "Fraud predictions")
 LATENCY = Histogram("fraud_prediction_latency_seconds", "Prediction latency")
@@ -34,7 +53,10 @@ def predict(transaction: Transaction):
             model = load_model(settings.model_path)
             MODEL_STATUS = "loaded"
         except FileNotFoundError as exc:
-            raise HTTPException(status_code=503, detail=str(exc)) from exc
+            raise HTTPException(
+                status_code=503,
+                detail="Model unavailable. Run training before making predictions.",
+            ) from exc
     started = time.perf_counter()
     REQUESTS.inc()
     probability = float(model.predict_proba(frame_from_transaction(transaction.model_dump()))[0, 1])

@@ -118,7 +118,11 @@ __pycache__/
 .env
 .pytest_cache/
 mlruns/
+mlartifacts/
+mlflow.db
+backend/model_store/*.joblib
 models/*.joblib
 models/*.metrics.json
 reports/*.json
 .DS_Store
+.dvc_storage/

@@ -1,6 +1,8 @@
 [core]
-    remote = dagshub
+    remote = local_storage
 ['remote "dagshub"']
     url = https://dagshub.com/Rohith0088/fraud
 ['remote "origin"']
     url = https://dagshub.com/Kahar80092/fraud.dvc
+['remote "local_storage"']
+    url = ../.dvc_storage

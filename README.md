@@ -4,9 +4,11 @@ Fraud Sentinel is an operational dashboard for real-time payment fraud detection
 
 > The transaction dataset is synthetic. It is designed to exercise the product workflow and must not be presented as real banking data.
 
+> For an as-built HOD walkthrough, source-code map, DVC/MLflow commands, and verified environment caveats, see [PROJECT_PRESENTATION_GUIDE.md](./PROJECT_PRESENTATION_GUIDE.md). The dashboard, DVC trainer, and Python inference prototype are separate paths and are not yet one integrated model deployment.
+
 ## What is implemented
 
-The dashboard includes a persistent operations shell with routes for Overview, Transactions, Link Detection, Email Verification, Pipeline, Monitoring, Models, Experiments, Alerts, Audit Logs, and Settings. The overview combines live KPI cards, transaction activity, risk probability bands, fraud by merchant category, system health, and a recent transaction feed. Transactions are searchable, filterable, paginated, and linked to an investigation view containing customer, merchant, device, location, engineered features, risk factors, model output, and processing timeline. Link Detection and Email Verification provide safe, static heuristics for suspicious URLs and sender/message patterns; they never open submitted links, contact senders, or claim mailbox ownership.
+The dashboard includes a persistent operations shell with routes for Overview, Transactions, Pipeline, Monitoring, Models, Experiments, Alerts, Audit Logs, and Settings. The overview combines live KPI cards, transaction activity, risk probability bands, fraud by merchant category, system health, and a recent transaction feed. Transactions are searchable, filterable, paginated, and linked to an investigation view containing customer, merchant, device, location, engineered features, risk factors, model output, and processing timeline.
 
 The pipeline page can start, pause, and stop a sequential simulator at 1, 5, or 10 transactions per second. Monitoring exposes data-quality counters, model performance, latency, feature drift, and deployment thresholds. The model registry compares Random Forest and Logistic Regression metadata, supports retraining initiation, and records promotion actions. Alerts can be acknowledged or resolved. Settings changes are applied to the process state and recorded in the audit log.
 
@@ -35,7 +37,7 @@ Risk bands follow the configurable thresholds shown in Settings:
 
 The displayed risk factors are feature-derived explanations. They are not SHAP attributions.
 
-The repository also includes the synthetic training bundle under `datasets/`: PaySim-style mobile money, credit-card-style PCA signals, and IEEE-CIS-style card-not-present signals. Each model is trained from its `train_80.xlsx` split and evaluated against `test_20.xlsx` at server startup. The Transactions scoring form lets operators select the dataset model; responses include the deployed registry version, dataset name, model artifact version, and held-out metrics.
+The repository includes three synthetic workbook bundles under `datasets/`: PaySim-style mobile money, credit-card-style signals, and IEEE-CIS-style card-not-present signals. The browser dashboard calculates class-conditional feature statistics in `server/dataset-model.ts`; this is not the scikit-learn Random Forest artifact. The separate DVC stage in `mlops/train.py` fits and evaluates a Random Forest. A third, separate CSV training path in `src/training/train.py` fits an XGBoost pipeline for the FastAPI prototype.
 
 ## Main procedures
 
@@ -45,14 +47,13 @@ All client/server communication uses tRPC under `/api/trpc`.
 | --- | --- |
 | Dashboard | `dashboard.summary`, `health` |
 | Transactions | `transactions.list`, `transactions.get`, `transactions.predict` |
-| Trust signals | `linkDetection.analyze`, `emailDetection.analyze` |
 | Pipeline | `pipeline.status`, `pipeline.start`, `pipeline.pause`, `pipeline.stop`, `pipeline.step` |
 | Monitoring | `monitoring.overview`, `monitoring.drift`, `monitoring.performance` |
 | Models | `models.list`, `models.get`, `models.retrain`, `models.promote` |
 | Alerts | `alerts.list`, `alerts.acknowledge`, `alerts.resolve` |
 | Governance | `experiments.list`, `audit.list`, `settings.get`, `settings.update` |
 
-The MLOps control plane also exposes `mlops.status`, `mlops.health`, `mlops.train`, `mlops.deploy`, and `mlops.rollback`. Training evaluates a candidate against data-quality, performance, and drift gates. Only a candidate in `READY` state can be deployed; deployment changes the active model version used by new predictions and every lifecycle action is written to the audit log.
+The dashboard MLOps control plane exposes `mlops.status`, `mlops.health`, `mlops.train`, `mlops.deploy`, and `mlops.rollback`, but this is a process-local lifecycle simulation: its training action does not fit or deploy the Python model. The actual DVC/MLflow Random Forest training path and the separate FastAPI/XGBoost path are documented in [PROJECT_PRESENTATION_GUIDE.md](./PROJECT_PRESENTATION_GUIDE.md).
 
 ## Run locally
 
@@ -106,8 +107,6 @@ The test suite covers the scaffold authentication contract plus synthetic data p
 Operational state is currently process-local and resets when the server restarts. The scaffold includes Drizzle/MySQL support, but the feature tables and durable seeding workflow from the larger FastAPI/PostgreSQL brief are not wired into this preview build. The current separation in `server/fraud-data.ts` and `server/routers.ts` is intentional: it provides a compact replacement point for durable transaction, prediction, alert, metric, and audit repositories.
 
 The frontend uses polling through tRPC for live refreshes. The original WebSocket contract is represented by the pipeline procedures and can be upgraded to a server-sent or WebSocket transport without changing page contracts.
-
-The trust-signal analyzers use a versioned in-repository organization/domain directory, deterministic pattern checks, bounded DNS lookups, and SSRF-blocked HTTP HEAD checks. They do not render pages, download content, contact senders, or verify mailbox ownership. They are not wired to an unverified third-party fraud feed or email provider. A production integration should add an authenticated provider with explicit licensing, rate limits, privacy controls, and a reviewable fallback; the typed tRPC procedures provide the seam for that integration.
 
 The MLOps lifecycle is currently process-local as well: it is an executable release-control simulation with deterministic metrics, not a replacement for a durable MLflow registry, feature store, stream processor, or external inference service. Persisting runs and active versions requires moving `server/mlops.ts` state behind the existing Drizzle database layer.
 

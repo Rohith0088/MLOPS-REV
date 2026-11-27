@@ -19,7 +19,7 @@
     },
     "api/index.js": {
       "maxDuration": 30,
-      "includeFiles": "{server/**,shared/**,datasets/**,data/reputation/**}"
+      "includeFiles": "{server/**,shared/**,datasets/**}"
     }
   }
 }
